@@ -1,5 +1,7 @@
 # sml-tui
 
+[![CI](https://github.com/sjqtentacles/sml-tui/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-tui/actions/workflows/ci.yml)
+
 A pure, Elm-architecture **terminal UI toolkit** for Standard ML. Build
 interactive text interfaces from a declarative widget tree, render them to an
 immutable screen buffer, and serialize that buffer to ANSI escape codes — all
