@@ -224,7 +224,8 @@ struct
     | renderWith put b (x, y) (Fixed (w, h, child)) =
         let
           fun clipped acc (cx, cy) c st =
-            if cx >= x andalso cx < x + w andalso cy >= y andalso cy < y + h
+            (* not cx < x + w: that sum overflows for a very large w *)
+            if cx >= x andalso cx - x < w andalso cy >= y andalso cy - y < h
             then put acc (cx, cy) c st
             else acc
         in renderWith clipped b (x, y) child end

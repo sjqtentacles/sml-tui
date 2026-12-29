@@ -171,6 +171,10 @@ struct
                shown (T.HBox [txt "abc", T.Fixed (~2, 1, txt "zz"), txt "X"]))
     val () = checkString "negative Pad counts as 0" ("abczzX",
                shown (T.HBox [txt "abc", T.Pad (~1, txt "zz"), txt "X"]))
+    val huge = 0x3FFFFFFF * 2 + 1   (* the largest int under MLton *)
+    val () = checkString "huge Fixed clips nothing" ("  hi ",
+               T.toText (T.render (T.make (5, 1)) (2, 0) (T.Fixed (huge, huge, txt "hi")))
+               handle Overflow => "Overflow")
     val () = checkBool "negative Fixed measures 0" (true,
                T.measure (T.Fixed (~1, ~4, txt "hi")) = (0, 0))
 

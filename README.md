@@ -181,7 +181,7 @@ make test-poly  # Poly/ML
 make all-tests  # both
 ```
 
-100 tests cover colors/SGR, buffer drawing and clipping, layout/measure, ANSI
+101 tests cover colors/SGR, buffer drawing and clipping, layout/measure, ANSI
 serialization, key parsing, and the Elm runtime.
 
 ## Design notes
