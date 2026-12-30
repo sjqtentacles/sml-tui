@@ -14,8 +14,10 @@ sig
   datatype color =
       Default
     | Black | Red | Green | Yellow | Blue | Magenta | Cyan | White
-    | Bright of color           (* the bright/bold variant of a base color *)
-    | Color256 of int           (* 0..255 of the xterm 256-color palette *)
+    | Bright of color           (* the bright/bold variant of a base color;
+                                 * no effect on any other color *)
+    | Color256 of int           (* 0..255 of the xterm 256-color palette;
+                                 * other values are clamped *)
 
   (* A text style: foreground, background, and bold/underline/reverse flags. *)
   type style = { fg : color, bg : color, bold : bool, underline : bool, reverse : bool }
@@ -30,7 +32,8 @@ sig
 
   (* ----- Screen buffer ----- *)
   (* An immutable grid of cells. Coordinates are 0-based (col x, row y) with the
-   * origin at the top-left. Drawing outside the bounds is silently clipped. *)
+   * origin at the top-left. Drawing outside the bounds is silently clipped, and
+   * control bytes (below 0x20, and 0x7F) are drawn as spaces. *)
   type cell = { ch : char, style : style }
   type buffer
 
@@ -50,7 +53,8 @@ sig
   val toText : buffer -> string
 
   (* Render the buffer to a full ANSI escape string: a leading clear+home, then
-   * each row with SGR styling and a trailing reset. Deterministic. *)
+   * each row with SGR styling and a trailing reset. An SGR sequence is emitted
+   * only where the style changes, and always starts from a reset. Deterministic. *)
   val toAnsi : buffer -> string
 
   (* ----- Widgets / layout ----- *)
@@ -64,6 +68,8 @@ sig
     | Border of widget                    (* single-line box around child *)
     | Pad of int * widget                 (* n spaces of padding on all sides *)
     | Fixed of int * int * widget         (* clamp child into w x h region *)
+  (* A child of Fixed is clipped to the region. Negative Pad and Fixed sizes
+   * count as 0. *)
 
   (* Natural (content) size of a widget, as (width, height). *)
   val measure : widget -> int * int
@@ -87,7 +93,8 @@ sig
 
   (* Parse a single key from the leading bytes of a string (as read from a raw
    * terminal). Returns the key and the number of bytes consumed. Handles ANSI
-   * escape sequences like "\027[A" (Up). Pure and total. *)
+   * escape sequences like "\027[A" (Up); a sequence it does not recognise is
+   * consumed whole and returned as `Unknown`. Pure and total. *)
   val parseKey : string -> key * int
 
   (* ----- Elm-style application runtime ----- *)
@@ -109,6 +116,7 @@ sig
   val frame : ('model, 'msg) app -> 'model -> string
 
   (* Run the interactive loop on the real terminal. Impure. Returns the final
-   * model when `quit` becomes true. *)
+   * model when `quit` becomes true, at end of input, or on Ctrl-C (which
+   * reaches `onKey` as `Char #"\003"`) if `onKey` maps that to NONE. *)
   val run : ('model, 'msg) app -> 'model
 end

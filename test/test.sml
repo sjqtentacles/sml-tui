@@ -24,6 +24,15 @@ struct
     val combo = T.bold (T.withBg T.White (T.fg T.Red))
     val () = checkString "bold red on white" ("1;31;47", T.styleSgr combo)
 
+    val () = checkString "color256 clamps below 0" ("38;5;0", T.styleSgr (T.fg (T.Color256 ~1)))
+    val () = checkString "color256 clamps above 255"
+               ("48;5;255", T.styleSgr (T.withBg (T.Color256 256) T.defaultStyle))
+    val () = checkString "nested bright is one bright" ("91", T.styleSgr (T.fg (T.Bright (T.Bright T.Red))))
+    val () = checkString "nested bright bg" ("101",
+               T.styleSgr (T.withBg (T.Bright (T.Bright T.Red)) T.defaultStyle))
+    val () = checkString "bright color256 keeps the color" ("38;5;9", T.styleSgr (T.fg (T.Bright (T.Color256 9))))
+    val () = checkString "bright default is default" ("0", T.styleSgr (T.fg (T.Bright T.Default)))
+
     (* ---------- buffer basics ---------- *)
     val () = section "buffer basics"
     val b0 = T.make (5, 3)
@@ -81,6 +90,28 @@ struct
     val () = checkBool "ansi ends with reset" (true,
                String.isSuffix "\027[0m" ansi)
 
+    (* styles do not carry over from one cell to the next *)
+    val cells = [ (#"A", T.bold (T.fg T.Red)), (#"B", T.fg T.Green)
+                , (#"C", T.withBg T.Blue T.defaultStyle), (#"D", T.fg T.Red) ]
+    val (_, styled) = List.foldl (fn ((c, st), (x, b)) => (x + 1, T.setChar b (x, 0) c st))
+                        (0, T.make (4,1)) cells
+    val () = checkString "ansi resets before each new style"
+               ("\027[2J\027[H\027[0;1;31mA\027[0;32mB\027[0;44mC\027[0;31mD\027[0m\027[0m",
+                T.toAnsi styled)
+    val () = checkString "ansi emits a style once per run, per row"
+               ("\027[2J\027[H\027[0mab\027[0m\n\027[0;31mcd\027[0m\027[0m",
+                T.toAnsi (T.draw (T.VBox [ T.Text (T.defaultStyle, "ab"), T.Text (T.fg T.Red, "cd") ])))
+
+    (* ---------- control bytes ---------- *)
+    val () = section "control bytes"
+    val () = checkString "newline in Text stays on one row" ("a b",
+               T.toText (T.draw (T.Text (T.defaultStyle, "a\nb"))))
+    val () = checkString "escape in Text is not emitted"
+               ("\027[2J\027[H\027[0ma [2Jb\027[0m\027[0m",
+                T.toAnsi (T.draw (T.Text (T.defaultStyle, "a\027[2Jb"))))
+    val () = checkString "bytes 0, 31 and 127 become spaces, 32, 126 and 200 are kept"
+               ("    ~\200", T.toText (T.draw (T.Text (T.defaultStyle, "\000\031\127\032\126\200"))))
+
     (* ---------- measure ---------- *)
     val () = section "measure"
     val () = checkBool "measure Text" (true, T.measure (T.Text (T.defaultStyle, "hello")) = (5,1))
@@ -120,6 +151,33 @@ struct
     val () = checkInt "pad width" (3, T.width dPad)
     val () = checkString "pad center row" (" x ", rowText dPad 1)
 
+    (* ---------- Fixed clips its child ---------- *)
+    val () = section "Fixed clipping"
+    fun txt str = T.Text (T.defaultStyle, str)
+    fun shown w = T.toText (T.draw w)
+    val () = checkString "border around a too-wide child" ("+--+\n|he|\n+--+",
+               shown (T.Border (T.Fixed (2, 1, txt "hello"))))
+    val () = checkString "too-wide child does not reach its sibling" ("heX  ",
+               shown (T.HBox [T.Fixed (2, 1, txt "hello"), T.Fixed (3, 1, txt "X")]))
+    val () = checkString "too-tall child is cut" ("a\nz",
+               shown (T.VBox [T.Fixed (1, 1, T.Lines (T.defaultStyle, ["a","b","c"])), txt "z"]))
+    val () = checkString "nested Fixed uses the intersection" ("ab  |",
+               shown (T.HBox [T.Fixed (4, 1, T.Fixed (2, 1, txt "abcdef")), txt "|"]))
+    val () = checkString "inner Fixed cannot widen the outer one" ("ab|",
+               shown (T.HBox [T.Fixed (2, 1, T.Fixed (4, 1, txt "abcdef")), txt "|"]))
+    val () = checkString "Border inside Fixed is clipped" ("+-|",
+               shown (T.HBox [T.Fixed (2, 1, T.Border (txt "abcdef")), txt "|"]))
+    val () = checkString "negative Fixed width counts as 0" ("abcX",
+               shown (T.HBox [txt "abc", T.Fixed (~2, 1, txt "zz"), txt "X"]))
+    val () = checkString "negative Pad counts as 0" ("abczzX",
+               shown (T.HBox [txt "abc", T.Pad (~1, txt "zz"), txt "X"]))
+    val huge = 0x3FFFFFFF * 2 + 1   (* the largest int under MLton *)
+    val () = checkString "huge Fixed clips nothing" ("  hi ",
+               T.toText (T.render (T.make (5, 1)) (2, 0) (T.Fixed (huge, huge, txt "hi")))
+               handle Overflow => "Overflow")
+    val () = checkBool "negative Fixed measures 0" (true,
+               T.measure (T.Fixed (~1, ~4, txt "hi")) = (0, 0))
+
     (* ---------- parseKey ---------- *)
     val () = section "parseKey"
     fun key s = T.parseKey s
@@ -139,6 +197,19 @@ struct
     (* consuming only the leading key from a longer buffer *)
     val () = checkBool "consume one of many" (true, key "abc" = (T.Char #"a", 1))
     val () = checkBool "arrow then char consumes 3" (true, #2 (key "\027[Az") = 3)
+
+    (* CSI sequences longer than 3 bytes are one key *)
+    fun whole str = key str = (T.Unknown str, String.size str)
+    val () = checkBool "delete is one key" (true, whole "\027[3~")
+    val () = checkBool "ctrl-up is one key" (true, whole "\027[1;5A")
+    val () = checkBool "F5 is one key" (true, whole "\027[15~")
+    val () = checkBool "intermediate bytes belong to the sequence" (true, whole "\027[?1 q")
+    val () = checkBool "sequence then char consumes the sequence" (true,
+               key "\027[3~x" = (T.Unknown "\027[3~", 4))
+    val () = checkBool "unfinished sequence consumes what there is" (true, whole "\027[1;5")
+    val () = checkBool "invalid byte ends the sequence unconsumed" (true,
+               key "\027[3\r" = (T.Unknown "\027[3", 3))
+    val () = checkBool "SS3 stays 3 bytes" (true, key "\027OPq" = (T.Unknown "\027OP", 3))
 
     (* ---------- Elm runtime: step / frame ---------- *)
     val () = section "Elm runtime"

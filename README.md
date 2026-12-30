@@ -113,7 +113,8 @@ white is `"1;31;47"`.
 
 An immutable grid of `{ ch, style }` cells with a top-left origin. Every drawing
 primitive returns a **new** buffer; nothing is mutated. Out-of-bounds draws are
-silently clipped.
+silently clipped, and control bytes (newline, tab, ESC, ...) are stored as
+spaces, so text you display cannot break the grid or send terminal commands.
 
 ```sml
 val b = Tui.make (20, 5)                       (* 20x5, filled with spaces *)
@@ -143,7 +144,8 @@ renders into it.
 
 `parseKey` turns the leading bytes of raw terminal input into a `key`, handling
 ANSI escape sequences (arrows, Home/End) and returning how many bytes it
-consumed. It is pure and total:
+consumed. Any other control sequence (Delete, Ctrl-Up, F5, ...) is consumed
+whole and returned as `Unknown`. It is pure and total:
 
 ```sml
 Tui.parseKey "\027[A"  = (Tui.Up, 3)
@@ -164,7 +166,9 @@ type ('model, 'msg) app =
 - `Tui.step app event model` — purely advance the model by one event (testable).
 - `Tui.frame app model` — render the current model to its ANSI frame string.
 - `Tui.run app` — the **only** impure function: puts the terminal in raw mode,
-  draws frames, pumps keystrokes, and restores the terminal on exit.
+  draws frames, pumps keystrokes, and restores the terminal on exit. It returns
+  when `quit` is true, at end of input, and on Ctrl-C unless `onKey` maps
+  `Tui.Char #"\003"` to a message (Ctrl-Z and Ctrl-\ also arrive as keys).
 
 Because `step` and `frame` are pure, you can drive and assert on an entire
 session in a unit test with no terminal involved.
@@ -177,7 +181,7 @@ make test-poly  # Poly/ML
 make all-tests  # both
 ```
 
-72 tests cover colors/SGR, buffer drawing and clipping, layout/measure, ANSI
+101 tests cover colors/SGR, buffer drawing and clipping, layout/measure, ANSI
 serialization, key parsing, and the Elm runtime.
 
 ## Design notes
